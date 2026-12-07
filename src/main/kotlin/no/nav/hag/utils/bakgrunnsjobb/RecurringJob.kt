@@ -30,7 +30,7 @@ abstract class RecurringJob(
                     doJob()
                 }.getOrElse {
                     if (retryOnFail) {
-                        logger.error("Jobben feilet, men forsøker på nytt etter ${interval.inWholeSeconds} sek.", it)
+                        logger.error("Jobben feilet, men forsøker på nytt etter ${interval.inWholeSeconds} sek.")
                     } else {
                         isRunning = false
                         throw it
