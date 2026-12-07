@@ -1,9 +1,9 @@
-package no.nav.hag.utils.bakgrunnsjobb
+package no.nav.hag.utils.bakgrunnsjobb.exception
 
 import kotlin.time.Duration
 
 /**
- * Kastes fra [BakgrunnsjobbProsesserer.prosesser] for å utsette en jobb uten at det regnes som et feilet forsøk.
+ * Kastes fra [no.nav.hag.utils.bakgrunnsjobb.BakgrunnsjobbProsesserer.prosesser] for å utsette en jobb uten at det regnes som et feilet forsøk.
  * Jobben beholder status og antall forsøk, og kjøres igjen tidligst etter [utsettelse].
  */
 class UtsettJobbException(

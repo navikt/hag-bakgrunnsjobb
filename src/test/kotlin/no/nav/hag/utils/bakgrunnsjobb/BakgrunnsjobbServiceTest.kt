@@ -6,6 +6,8 @@ import kotlinx.coroutines.test.TestScope
 import no.nav.hag.utils.bakgrunnsjobb.config.WithPostgresContainer
 import no.nav.hag.utils.bakgrunnsjobb.config.createHikariConfig
 import no.nav.hag.utils.bakgrunnsjobb.config.migrate
+import no.nav.hag.utils.bakgrunnsjobb.exception.AvbrytJobbException
+import no.nav.hag.utils.bakgrunnsjobb.exception.UtsettJobbException
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.AfterEach
