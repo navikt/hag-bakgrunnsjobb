@@ -6,6 +6,8 @@ import kotlinx.coroutines.test.TestScope
 import no.nav.hag.utils.bakgrunnsjobb.config.WithPostgresContainer
 import no.nav.hag.utils.bakgrunnsjobb.config.createHikariConfig
 import no.nav.hag.utils.bakgrunnsjobb.config.migrate
+import no.nav.hag.utils.bakgrunnsjobb.exception.AvbrytJobbException
+import no.nav.hag.utils.bakgrunnsjobb.exception.UtsettJobbException
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.AfterEach
@@ -252,6 +254,30 @@ class BakgrunnsjobbServiceTest : WithPostgresContainer() {
         assertThat(repository.getById(testJobb.uuid)?.status).isEqualTo(Bakgrunnsjobb.Status.OK)
     }
 
+    @Test
+    fun `sett jobb til avbrutt ved AvbrytJobbException`() {
+        val testJobb =
+            Bakgrunnsjobb(
+                type = EksempelProsesserer.JOBB_TYPE,
+                opprettet = now.minusHours(1),
+                maksAntallForsoek = 3,
+                data = """{"status": "avbrutt"}""",
+            )
+        repository.save(testJobb)
+        testCoroutineScope.testScheduler.apply {
+            advanceTimeBy(1)
+            runCurrent()
+        }
+
+        // Den går rett til stoppet i denne testen
+        assertThat(
+            repository.findByKjoeretidBeforeAndStatusIn(
+                now.plusMinutes(1),
+                setOf(Bakgrunnsjobb.Status.AVBRUTT),
+            ),
+        ).hasSize(1)
+    }
+
     @AfterEach
     fun teardown() {
         repository.deleteAll()
@@ -297,6 +323,9 @@ class EksempelProsesserer : BakgrunnsjobbProsesserer {
         }
         if (jobb.data == """{"status": "utsett"}""") {
             throw UtsettJobbException(1.hours, "Venter")
+        }
+        if (jobb.data == """{"status": "avbrutt"}""") {
+            throw AvbrytJobbException("Avbrutt")
         }
     }
 

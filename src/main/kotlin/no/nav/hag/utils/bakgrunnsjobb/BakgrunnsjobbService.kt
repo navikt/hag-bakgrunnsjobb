@@ -1,12 +1,11 @@
 package no.nav.hag.utils.bakgrunnsjobb
 
-import io.ktor.client.plugins.ResponseException
-import io.ktor.client.statement.readRawBytes
 import io.prometheus.client.Counter
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonElement
+import no.nav.hag.utils.bakgrunnsjobb.exception.AvbrytJobbException
+import no.nav.hag.utils.bakgrunnsjobb.exception.UtsettJobbException
 import java.time.LocalDateTime
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
@@ -99,25 +98,27 @@ class BakgrunnsjobbService(
             OK_JOBB_COUNTER.labels(jobb.type).inc()
         } catch (utsett: UtsettJobbException) {
             val nyKjoeretid = LocalDateTime.now().plus(utsett.utsettelse.toJavaDuration())
-            logger.info("Jobb ${jobb.uuid} ble utsatt til $nyKjoeretid. ${utsett.message}")
+            logger.info("Jobb ${jobb.uuid} ble utsatt til $nyKjoeretid.")
             UTSATT_JOBB_COUNTER.labels(jobb.type).inc()
             utsattJobb = jobb.copy(kjoeretid = nyKjoeretid)
-        } catch (ex: Throwable) {
-            val responseBody = tryGetResponseBody(ex)
-            val responseBodyMessage = responseBody?.let { "Feil fra ekstern tjeneste: $it" }.orEmpty()
+        } catch (_: AvbrytJobbException) {
+            nyStatus = Bakgrunnsjobb.Status.AVBRUTT
+            logger.info("Jobb ${jobb.uuid} ble avbrutt")
+        } catch (_: Throwable) {
+            // Ikke logg detaljer fra exception i åpne logger
+            val responseBodyMessage = "Feil fra ekstern tjeneste"
 
             nyStatus = if (nyttForsoek >= jobb.maksAntallForsoek) Bakgrunnsjobb.Status.STOPPET else Bakgrunnsjobb.Status.FEILET
 
             if (nyStatus == Bakgrunnsjobb.Status.STOPPET) {
                 logger.error(
                     "Jobb ${jobb.uuid} feilet permanent og ble stoppet fra å kjøre igjen. $responseBodyMessage",
-                    ex,
                 )
                 STOPPET_JOBB_COUNTER.labels(jobb.type).inc()
                 vedEndeligFeil()
                 tryStopAction(prossessorForType, jobb)
             } else {
-                logger.error("Jobb ${jobb.uuid} feilet, forsøker igjen $nesteKjoeretid. $responseBodyMessage", ex)
+                logger.error("Jobb ${jobb.uuid} feilet, forsøker igjen $nesteKjoeretid. $responseBodyMessage")
                 FEILET_JOBB_COUNTER.labels(jobb.type).inc()
             }
         } finally {
@@ -160,20 +161,11 @@ class BakgrunnsjobbService(
         try {
             prossessorForType.stoppet(jobb)
             logger.error("Jobben ${jobb.uuid} kjørte sin opprydningsjobb!")
-        } catch (ex: Throwable) {
-            logger.error("Jobben ${jobb.uuid} feilet i sin opprydningsjobb!", ex)
+        } catch (_: Throwable) {
+            logger.error("Jobben ${jobb.uuid} feilet i sin opprydningsjobb!")
         }
     }
 }
-
-private fun tryGetResponseBody(jobException: Throwable): String? =
-    if (jobException is ResponseException) {
-        runCatching {
-            runBlocking { jobException.response.readRawBytes().decodeToString() }
-        }.getOrNull()
-    } else {
-        null
-    }
 
 private val FEILET_JOBB_COUNTER =
     Counter
