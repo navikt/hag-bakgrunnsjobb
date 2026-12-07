@@ -252,6 +252,30 @@ class BakgrunnsjobbServiceTest : WithPostgresContainer() {
         assertThat(repository.getById(testJobb.uuid)?.status).isEqualTo(Bakgrunnsjobb.Status.OK)
     }
 
+    @Test
+    fun `sett jobb til avbrutt ved AvbrytJobbException`() {
+        val testJobb =
+            Bakgrunnsjobb(
+                type = EksempelProsesserer.JOBB_TYPE,
+                opprettet = now.minusHours(1),
+                maksAntallForsoek = 3,
+                data = """{"status": "avbrutt"}""",
+            )
+        repository.save(testJobb)
+        testCoroutineScope.testScheduler.apply {
+            advanceTimeBy(1)
+            runCurrent()
+        }
+
+        // Den går rett til stoppet i denne testen
+        assertThat(
+            repository.findByKjoeretidBeforeAndStatusIn(
+                now.plusMinutes(1),
+                setOf(Bakgrunnsjobb.Status.AVBRUTT),
+            ),
+        ).hasSize(1)
+    }
+
     @AfterEach
     fun teardown() {
         repository.deleteAll()
@@ -297,6 +321,9 @@ class EksempelProsesserer : BakgrunnsjobbProsesserer {
         }
         if (jobb.data == """{"status": "utsett"}""") {
             throw UtsettJobbException(1.hours, "Venter")
+        }
+        if (jobb.data == """{"status": "avbrutt"}""") {
+            throw AvbrytJobbException("Avbrutt")
         }
     }
 

@@ -102,6 +102,9 @@ class BakgrunnsjobbService(
             logger.info("Jobb ${jobb.uuid} ble utsatt til $nyKjoeretid. ${utsett.message}")
             UTSATT_JOBB_COUNTER.labels(jobb.type).inc()
             utsattJobb = jobb.copy(kjoeretid = nyKjoeretid)
+        } catch (avbrutt: AvbrytJobbException) {
+            nyStatus = Bakgrunnsjobb.Status.AVBRUTT
+            logger.info("Jobb ${jobb.uuid} ble avbrutt pga ${avbrutt.message}")
         } catch (ex: Throwable) {
             val responseBody = tryGetResponseBody(ex)
             val responseBodyMessage = responseBody?.let { "Feil fra ekstern tjeneste: $it" }.orEmpty()
