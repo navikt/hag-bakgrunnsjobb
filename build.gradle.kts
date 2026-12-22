@@ -51,12 +51,13 @@ dependencies {
     val kotlinxSerializationVersion: String by project
     val ktorVersion: String by project
     val logbackVersion: String by project
+    val micrometerVersion: String by project
     val postgresqlVersion: String by project
-    val prometheusVersion: String by project
     val slf4jVersion: String by project
     val testcontainersVersion: String by project
     val utilsVersion: String by project
 
+    api("io.micrometer:micrometer-core:$micrometerVersion")
     api("org.jetbrains.exposed:exposed-core:$exposedVersion")
     api("org.jetbrains.exposed:exposed-java-time:$exposedVersion")
     api("org.jetbrains.exposed:exposed-jdbc:$exposedVersion")
@@ -66,14 +67,12 @@ dependencies {
     api("org.slf4j:slf4j-api:$slf4jVersion")
 
     implementation("io.ktor:ktor-client-core:$ktorVersion")
-    implementation("io.prometheus:simpleclient_common:$prometheusVersion")
     implementation("no.nav.helsearbeidsgiver:utils:$utilsVersion")
     implementation("tools.jackson.core:jackson-databind:$jacksonVersion")
     implementation("tools.jackson.module:jackson-module-kotlin:$jacksonVersion")
 
-    runtimeOnly("io.prometheus:simpleclient_hotspot:$prometheusVersion")
-
     testImplementation("com.zaxxer:HikariCP:$hikariVersion")
+    testImplementation("io.micrometer:micrometer-registry-prometheus:$micrometerVersion")
     testImplementation("org.assertj:assertj-core:$assertJVersion")
     testImplementation("org.flywaydb:flyway-database-postgresql:$flywayVersion")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:$kotlinxCoroutinesVersion")

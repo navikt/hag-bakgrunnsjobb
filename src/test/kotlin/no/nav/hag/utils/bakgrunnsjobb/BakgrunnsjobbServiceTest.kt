@@ -1,6 +1,7 @@
 package no.nav.hag.utils.bakgrunnsjobb
 
 import com.zaxxer.hikari.HikariDataSource
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.TestScope
 import no.nav.hag.utils.bakgrunnsjobb.config.WithPostgresContainer
@@ -29,7 +30,8 @@ class BakgrunnsjobbServiceTest : WithPostgresContainer() {
     val repository = PostgresBakgrunnsjobbRepository(dataSource)
 
     val testCoroutineScope = TestScope()
-    val service = BakgrunnsjobbService(repository, 1.milliseconds, testCoroutineScope)
+    val metrikkRegistry = SimpleMeterRegistry()
+    val service = BakgrunnsjobbService(repository, metrikkRegistry, 1.milliseconds, testCoroutineScope)
 
     val now: LocalDateTime = LocalDateTime.now()
     val eksempelProsesserer = EksempelProsesserer()
@@ -210,7 +212,7 @@ class BakgrunnsjobbServiceTest : WithPostgresContainer() {
     fun `kjører ikke jobber når pod ikke er leder`() {
         val ikkeLederScope = TestScope()
         val ikkeLederService =
-            BakgrunnsjobbService(repository, 1.milliseconds, ikkeLederScope, leaderConfig = { false })
+            BakgrunnsjobbService(repository, null, 1.milliseconds, ikkeLederScope, leaderConfig = { false })
         ikkeLederService.registrer(eksempelProsesserer)
         service.stop()
         ikkeLederService.startAsync(true)
@@ -234,7 +236,7 @@ class BakgrunnsjobbServiceTest : WithPostgresContainer() {
     fun `kjører jobber når pod er leder`() {
         val lederScope = TestScope()
         val lederService =
-            BakgrunnsjobbService(repository, 1.milliseconds, lederScope, leaderConfig = { true })
+            BakgrunnsjobbService(repository, null, 1.milliseconds, lederScope, leaderConfig = { true })
         lederService.registrer(eksempelProsesserer)
         service.stop()
         lederService.startAsync(true)
@@ -278,9 +280,85 @@ class BakgrunnsjobbServiceTest : WithPostgresContainer() {
         ).hasSize(1)
     }
 
+    @Test
+    fun `teller utførte jobber`() {
+        kjoerJobb("""{"dokumentId": "123"}""")
+
+        assertThat(tellerverdi("helsearbeidsgiver_jobb_ok")).isEqualTo(1.0)
+    }
+
+    @Test
+    fun `teller utsatte jobber`() {
+        kjoerJobb("""{"status": "utsett"}""")
+
+        assertThat(tellerverdi("helsearbeidsgiver_utsatt_jobb")).isEqualTo(1.0)
+    }
+
+    @Test
+    fun `teller avbrutte jobber`() {
+        kjoerJobb("""{"status": "avbrutt"}""")
+
+        assertThat(tellerverdi("helsearbeidsgiver_avbrutt_jobb")).isEqualTo(1.0)
+    }
+
+    @Test
+    fun `teller feilede og stoppede jobber`() {
+        kjoerJobb("""{"status": "fail"}""")
+
+        assertThat(tellerverdi("helsearbeidsgiver_feilet_jobb")).isEqualTo(2.0)
+        assertThat(tellerverdi("helsearbeidsgiver_stoppet_jobb")).isEqualTo(1.0)
+    }
+
+    @Test
+    fun `kjører jobber uten metrikkregister`() {
+        val utenMetrikkerScope = TestScope()
+        val utenMetrikkerService =
+            BakgrunnsjobbService(repository, null, 1.milliseconds, utenMetrikkerScope)
+        utenMetrikkerService.registrer(eksempelProsesserer)
+        service.stop()
+        utenMetrikkerService.startAsync(true)
+
+        val testJobb =
+            Bakgrunnsjobb(
+                type = EksempelProsesserer.JOBB_TYPE,
+                data = """{"status": "fail"}""",
+            )
+        repository.save(testJobb)
+        utenMetrikkerScope.testScheduler.apply {
+            advanceTimeBy(1)
+            runCurrent()
+        }
+        utenMetrikkerService.stop()
+
+        assertThat(repository.getById(testJobb.uuid)?.status).isEqualTo(Bakgrunnsjobb.Status.STOPPET)
+        assertThat(metrikkRegistry.meters).isEmpty()
+    }
+
+    private fun kjoerJobb(data: String) {
+        repository.save(
+            Bakgrunnsjobb(
+                type = EksempelProsesserer.JOBB_TYPE,
+                maksAntallForsoek = 3,
+                data = data,
+            ),
+        )
+        testCoroutineScope.testScheduler.apply {
+            advanceTimeBy(1)
+            runCurrent()
+        }
+    }
+
+    private fun tellerverdi(navn: String): Double? =
+        metrikkRegistry
+            .find(navn)
+            .tag("jobbtype", EksempelProsesserer.JOBB_TYPE)
+            .counter()
+            ?.count()
+
     @AfterEach
     fun teardown() {
         repository.deleteAll()
+        metrikkRegistry.clear()
     }
 }
 
