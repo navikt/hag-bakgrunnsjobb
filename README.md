@@ -11,6 +11,7 @@ Koden er trukket ut fra hag-felles-backend-biblioteket (deprecated) og oppgrader
 Kjøre tester lokalt: `./gradlew build`
 
 For å ta i bruk, importer biblioteket (gradle):
+
 ````
 implementation("no.nav.helsearbeidsgiver:hag-bakgrunnsjobb:$bakgrunnsjobbVersion")
 ````
@@ -19,15 +20,28 @@ Kopier flyway sql-scripts fra `src.test.resources.db.migrations` for å opprette
 
 Lag en eller flere jobber som du ønsker å kjøre - disse må implementere BakgrunnsjobbProsesserer
 
-Ved oppstart av applikasjon: 
+Ved oppstart av applikasjon:
 
 Instansier en BakgrunnsjobbService, registrer prosessor(er) og start:
 
 ```
-val bgService = BakgrunnsjobbService()
+val bgService = BakgrunnsjobbService(repository, metrikkRegistry = registry)
 bgService.registrer(MinProcessor())
 bgService.startAsync(retryOnFail = true)
 ```
+
+## Metrikker
+
+`metrikkRegistry` er påkrevd ved instansiering av BakgrunnsjobbService, slik at man må ta stilling til om appen skal ha metrikker for bakgrunnsjobber eller ikke:
+
+- Send inn appens Micrometer-register (typisk `PrometheusMeterRegistry`, det samme som eksponeres på `/metrics`)
+  for å få metrikker.
+- Send inn `null` dersom appen ikke ønsker bakgrunnsjobbmetrikker.
+
+### Oppgradere fra 1.x
+
+Versjon 1.x registrerte tellerne i `CollectorRegistry.defaultRegistry` fra `io.prometheus:simpleclient`, og de ble
+ikke eksponert i apper som bruker Micrometer. Fra 2.0.0 må registeret sendes inn som et parameter:
 
 ## Kjøre på flere podder (leader election)
 
@@ -36,7 +50,7 @@ kan du sende inn en egen `LeaderConfig`, slik at bare leder-podden kjører jobbe
 Opprettelse av jobber fungerer fortsatt fra alle podder:
 
 ```
-val bgService = BakgrunnsjobbService(repository, leaderConfig = MinNaisLeaderConfig)
+val bgService = BakgrunnsjobbService(repository, registry, leaderConfig = MinNaisLeaderConfig)
 ```
 
 Med Nais setter du `leaderElection: true` i nais.yaml og slår opp leder via `ELECTOR_GET_URL`
@@ -57,13 +71,13 @@ override fun prosesser(jobb: Bakgrunnsjobb) {
 ---
 
 # Releasing
+
 Bump version i build.gradle.kts og push til main
 Gjør deretter release fra github-gui, versjon settes lik som versjon i build-fila.
 
 # Henvendelser
 
 Spørsmål knyttet til koden eller prosjektet kan stilles som [issues](https://github.com/navikt/hag-bakgrunnsjobb/issues/new) her på GitHub
-
 
 ## For NAV-ansatte
 

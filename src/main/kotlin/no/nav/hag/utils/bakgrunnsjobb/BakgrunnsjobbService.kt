@@ -1,6 +1,6 @@
 package no.nav.hag.utils.bakgrunnsjobb
 
-import io.prometheus.client.Counter
+import io.micrometer.core.instrument.MeterRegistry
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.serialization.json.JsonElement
@@ -13,12 +13,14 @@ import kotlin.time.toJavaDuration
 
 class BakgrunnsjobbService(
     val bakgrunnsjobbRepository: BakgrunnsjobbRepository,
+    metrikkRegistry: MeterRegistry?,
     interval: Duration = 30.seconds,
     coroutineScope: CoroutineScope = CoroutineScope(Dispatchers.IO),
     private val leaderConfig: LeaderConfig = AlltidLeader,
     private val vedEndeligFeil: () -> Unit = {},
 ) : RecurringJob(interval, coroutineScope) {
     val prossesserere = HashMap<String, BakgrunnsjobbProsesserer>()
+    private val metrikker = BakgrunnsjobbMetrikker(metrikkRegistry)
 
     override fun doJob() {
         if (!leaderConfig.isElectedLeader()) {
@@ -95,15 +97,16 @@ class BakgrunnsjobbService(
         try {
             prossessorForType.prosesser(jobb)
             nyStatus = Bakgrunnsjobb.Status.OK
-            OK_JOBB_COUNTER.labels(jobb.type).inc()
+            metrikker.tellOk(jobb.type)
         } catch (utsett: UtsettJobbException) {
             val nyKjoeretid = LocalDateTime.now().plus(utsett.utsettelse.toJavaDuration())
             logger.info("Jobb ${jobb.uuid} ble utsatt til $nyKjoeretid.")
-            UTSATT_JOBB_COUNTER.labels(jobb.type).inc()
+            metrikker.tellUtsatt(jobb.type)
             utsattJobb = jobb.copy(kjoeretid = nyKjoeretid)
         } catch (_: AvbrytJobbException) {
             nyStatus = Bakgrunnsjobb.Status.AVBRUTT
             logger.info("Jobb ${jobb.uuid} ble avbrutt")
+            metrikker.tellAvbrutt(jobb.type)
         } catch (_: Throwable) {
             // Ikke logg detaljer fra exception i åpne logger
             val responseBodyMessage = "Feil fra ekstern tjeneste"
@@ -114,12 +117,12 @@ class BakgrunnsjobbService(
                 logger.error(
                     "Jobb ${jobb.uuid} feilet permanent og ble stoppet fra å kjøre igjen. $responseBodyMessage",
                 )
-                STOPPET_JOBB_COUNTER.labels(jobb.type).inc()
+                metrikker.tellStoppet(jobb.type)
                 vedEndeligFeil()
                 tryStopAction(prossessorForType, jobb)
             } else {
                 logger.error("Jobb ${jobb.uuid} feilet, forsøker igjen $nesteKjoeretid. $responseBodyMessage")
-                FEILET_JOBB_COUNTER.labels(jobb.type).inc()
+                metrikker.tellFeilet(jobb.type)
             }
         } finally {
             val oppdatertJobb =
@@ -166,39 +169,3 @@ class BakgrunnsjobbService(
         }
     }
 }
-
-private val FEILET_JOBB_COUNTER =
-    Counter
-        .build()
-        .namespace("helsearbeidsgiver")
-        .name("feilet_jobb")
-        .labelNames("jobbtype")
-        .help("Teller jobber som har midlertidig feilet, men vil bli forsøkt igjen")
-        .register()
-
-private val STOPPET_JOBB_COUNTER =
-    Counter
-        .build()
-        .namespace("helsearbeidsgiver")
-        .name("stoppet_jobb")
-        .labelNames("jobbtype")
-        .help("Teller jobber som har feilet permanent og må følges opp")
-        .register()
-
-private val UTSATT_JOBB_COUNTER =
-    Counter
-        .build()
-        .namespace("helsearbeidsgiver")
-        .name("utsatt_jobb")
-        .labelNames("jobbtype")
-        .help("Teller jobber som har blitt utsatt uten at det regnes som et forsøk")
-        .register()
-
-private val OK_JOBB_COUNTER =
-    Counter
-        .build()
-        .namespace("helsearbeidsgiver")
-        .name("jobb_ok")
-        .labelNames("jobbtype")
-        .help("Teller jobber som har blitt utført OK")
-        .register()

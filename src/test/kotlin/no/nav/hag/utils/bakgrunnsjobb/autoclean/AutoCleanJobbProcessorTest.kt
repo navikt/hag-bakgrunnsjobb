@@ -63,7 +63,7 @@ class AutoCleanJobbProcessorTest {
         bakgrunnsjobbRepository = MockBakgrunnsjobbRepository()
         val testScope = TestScope()
         bakgrunnsjobbService =
-            BakgrunnsjobbService(bakgrunnsjobbRepository, 1.milliseconds, testScope)
+            BakgrunnsjobbService(bakgrunnsjobbRepository, null, 1.milliseconds, testScope)
                 .also { it.startAsync() }
         autoCleanJobbProcessor = AutoCleanJobbProcessor(bakgrunnsjobbRepository, bakgrunnsjobbService)
     }
